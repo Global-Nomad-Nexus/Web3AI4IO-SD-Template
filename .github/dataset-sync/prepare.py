@@ -177,7 +177,7 @@ def prepare(source, output, revision):
         writer.writerows(index)
     card = file_at(Path(__file__).parent, "CARD.md").read_text(encoding="utf-8")
     header = ["---", "pretty_name: Three-chain token launches and ecosystem context",
-              "license: other", "license_name: source-specific", "license_link: RIGHTS.md",
+              "license: other", "license_name: source-specific", "license_link: https://huggingface.co/datasets/global-nomad-nexus/web3ai4io-threechain-launches/blob/main/RIGHTS.md",
               "tags: [blockchain, solana, base, bsc, token-launches, polymarket]", "configs:"]
     for config in configs:
         header.append(f"- config_name: {config['config_name']}")
