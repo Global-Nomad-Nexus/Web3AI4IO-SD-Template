@@ -1,0 +1,72 @@
+name: Publish three-chain dataset
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-dataset.yml'
+      - '.github/dataset-sync/**'
+      - 'pilots/shilin_v2/**'
+      - 'ecosystem-context/**'
+  schedule:
+    - cron: '21 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified changes
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: publish-threechain-hf
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Global-Nomad-Nexus/Web3AI4IO-SD-Template' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/dataset-sync
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Select the formal data branch
+        id: select
+        run: |
+          if git ls-tree -r --name-only HEAD > "$RUNNER_TEMP/main-files" &&
+             grep -Fxq 'pilots/shilin_v2/metadata/tables.json' "$RUNNER_TEMP/main-files" &&
+             grep -Fxq 'ecosystem-context/metadata/manifest.json' "$RUNNER_TEMP/main-files"; then
+            echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=shilin_v2" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.select.outputs.ref }}
+          path: snapshot
+          persist-credentials: false
+          sparse-checkout: |
+            pilots/shilin_v2/data/p3_v6
+            pilots/shilin_v2/metadata
+            pilots/shilin_v2/source/2026-10-27/registry_polymarket/p4/configs
+            ecosystem-context/data
+            ecosystem-context/metadata
+      - name: Verify 15 registry and linkage tables and 31 ecosystem tables
+        run: |
+          python .github/dataset-sync/prepare.py --source snapshot --output "$RUNNER_TEMP/stage" --revision "$(git -C snapshot rev-parse HEAD)"
+      - name: Install Hub client
+        run: python -m pip install --disable-pip-version-check huggingface-hub==1.27.0
+      - name: Compare and publish using a repository-scoped identity
+        env:
+          HF_HOME: ${{ runner.temp }}/hf
+          HF_OIDC_RESOURCE: datasets/global-nomad-nexus/web3ai4io-threechain-launches
+          WRITE: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        run: |
+          args=()
+          if [[ "$WRITE" == true ]]; then args+=(--publish); fi
+          python .github/dataset-sync/publish.py --stage "$RUNNER_TEMP/stage" --revision "$(git -C snapshot rev-parse HEAD)" "${args[@]}"
